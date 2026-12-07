@@ -115,16 +115,25 @@ def _as_dict(v):
     return v if isinstance(v, dict) else None
 
 
-def redecide(record: dict, evidence: dict) -> float:
+_SAVED = object()  # sentinel: "use the record's saved discussion"
+
+
+def redecide(record: dict, evidence: dict, discussion=_SAVED, seed=None) -> float:
     """Rerun the Chair's final decision for this saved record on ``evidence``; return the point forecast.
 
-    Everything except the evidence is held fixed: task, saved discussion (panel)
-    or none (single agent), prompt and temperature. If the model's reply has no
-    usable number, the saved forecast is returned so a parse failure is not
-    mistaken for an effect of the evidence.
+    Everything except the evidence is held fixed: task, prompt, temperature and
+    the discussion. ``discussion`` defaults to the record's saved discussion
+    (panel) or none (single agent); the scrubbed-discussion variant passes the
+    scrubbed debate dict here so saved and scrubbed run through the same call.
+    ``seed`` is passed to the model (None = unseeded); the noise floor uses
+    seeds 1..5. If the model's reply has no usable number, the saved forecast is
+    returned so a parse failure is not mistaken for an effect of the evidence.
     """
-    debate = _as_dict(record.get("debate")) if record.get("system") == "panel" else None
+    if discussion is _SAVED:
+        debate = _as_dict(record.get("debate")) if record.get("system") == "panel" else None
+    else:
+        debate = _as_dict(discussion)
     target = record.get("target_month")
     target = f"{target:%Y-%m}" if hasattr(target, "strftime") else str(target)[:7]
-    out = commit(_shared_client(), record["episode"], target, dict(evidence), debate, Usage(), seed=None)
+    out = commit(_shared_client(), record["episode"], target, dict(evidence), debate, Usage(), seed=seed)
     return out["forecast"] if out["forecast"] is not None else float(record["forecast"])
