@@ -29,7 +29,7 @@ import pandas as pd
 
 from src.build_episodes import EPISODES_PATH
 from src.evaluation.costs import summarize_costs
-from src.evaluation.faithfulness import summarize_faithfulness
+from src.evaluation.faithfulness import moved_mask, summarize_faithfulness
 from src.evaluation.forecasting import attach_truth, compare_to, load_truth, score
 from src.evaluation.runlog import read_runs
 from src.gatekeeper import REPO_ROOT
@@ -97,7 +97,7 @@ def qualitative(runs: pd.DataFrame, ablations: pd.DataFrame | None, min_effect=0
     pick, why = panel.iloc[0], "first pilot episode"
     if ablations is not None and not ablations.empty:
         a = ablations[(ablations.system == "panel") & (ablations.condition == "remove") & (ablations.item != "UNRATE")]
-        a = a.assign(moved=a["influence"].abs() > a["noise_sd"].fillna(0).mul(2).clip(lower=min_effect))
+        a = a.assign(moved=moved_mask(a, min_effect))
         # Prefer an episode where a cited item did not move the forecast (an unfaithful citation).
         bad = a[a.cited & ~a.moved]
         good = a[a.cited & a.moved]
