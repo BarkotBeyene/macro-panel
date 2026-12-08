@@ -4,6 +4,7 @@ Systems (all use the same model, evidence menu and budget; see evidence.py):
 
     panel          Analyst -> Economist -> Skeptic each round; the Chair then buys more
                    evidence or commits. Up to MAX_ROUNDS rounds, BUDGET credits.
+                   Final-round purchases go straight to the final Chair decision.
     single_agent   one forecaster: buys evidence or commits, same rounds and budget,
                    then the same final-decision prompt without a discussion.
     majority_vote  no debate: three independent single agents (seeds s, s+1, s+2);
@@ -47,6 +48,7 @@ import pandas as pd
 
 from src.agents import analyst, chair, economist, skeptic
 from src.agents.common import PROMPT_VERSION
+from src.agents.config import MAX_BUY_TURNS
 from src.agents.evidence import BUDGET, COSTS, TARGET, buy, episode_evidence, load_model_nowcasts, menu_text
 from src.agents.llm import DEFAULT_MODEL, DEFAULT_URL, Usage, make_client
 from src.build_episodes import EPISODES_PATH
@@ -54,7 +56,7 @@ from src.build_evidence import EVIDENCE_PATH
 from src.gatekeeper import REPO_ROOT, load_gatekeeper
 
 RESULTS_DIR = REPO_ROOT / "results" / "forecasts"
-MAX_ROUNDS = 3
+MAX_ROUNDS = MAX_BUY_TURNS
 N_VOTERS = 3
 PILOT_SIZE = 12
 SYSTEMS = ("panel", "single_agent", "majority_vote")
@@ -102,9 +104,13 @@ def run_panel(client, ep, available, seed, model):
         s = skeptic.challenge(*args, evidence, e, menu, usage, seed=seed)
         debate = {"round": rnd, "analyst": a, "economist": e, "skeptic": s}
         left = BUDGET - credits
-        if rnd == MAX_ROUNDS or left <= 0 or not any(k not in evidence for k in available if k in COSTS):
+        if left <= 0 or not any(k not in evidence for k in available if k in COSTS):
             break
-        step = chair.next_step(*args, evidence, debate, menu, left, usage, seed=seed)
+        missing = list(dict.fromkeys(
+            m for m in s["missing_evidence"] if m in available and m in COSTS and m not in evidence
+        ))
+        step = chair.next_step(*args, evidence, debate, menu, left, usage, seed=seed, missing=missing)
+        step["skeptic_missing"] = missing
         steps.append(step)
         if step["action"] != "request":
             break

@@ -1,5 +1,8 @@
 """Offline tests for src.agents (fake model, synthetic vintages; no GPU or network)."""
 
+import json
+import re
+
 import pandas as pd
 import pytest
 
@@ -36,6 +39,67 @@ def gk():
 def nowcasts():
     return pd.DataFrame({"episode": pd.to_datetime(["2024-02-20", "2024-02-20"]), "system": ["chronos2", "timesfm3"],
                          "forecast": [3.86, 3.84], "lo80": [3.7, 3.7], "hi80": [4.0, 4.0]})
+
+
+class Scripted(llm.FakeChat):
+    def __init__(self, missing=None, one_per_turn=False):
+        self.calls = []
+        self.missing = missing
+        self.one_per_turn = one_per_turn
+
+    def __call__(self, system, user, temperature, max_tokens, json_mode=True, seed=None):
+        role = re.search(r"ROLE:\s*(\w+)", system).group(1)
+        self.calls.append({"role": role, "user": user, "temperature": temperature, "seed": seed})
+        if role == "skeptic" and self.missing is not None:
+            return json.dumps({"critique": "x", "alternative_forecast": 4.0,
+                               "missing_evidence": self.missing}), 10
+        if role == "chairstep" and self.one_per_turn:
+            menu = re.findall(r"^- (\w+) \(cost", user, flags=re.M)
+            return json.dumps({"action": "request", "requests": menu[:1], "reason": "more"}), 10
+        return super().__call__(system, user, temperature, max_tokens, json_mode, seed)
+
+
+def test_chair_step_shows_skeptic_missing_evidence(gk, nowcasts):
+    ep = {"episode": "2024-02-20", "target_month": "2024-02"}
+    av = evidence.episode_evidence(gk, ep["episode"], ep["target_month"], nowcasts)
+    del av["TIMESFM3"]
+    for missing, expected in ((["JTSJOL", "UNRATE", "TIMESFM3", "BOGUS", "ICSA", "JTSJOL"],
+                               ["JTSJOL", "ICSA"]), ([], [])):
+        client = Scripted(missing=missing)
+        rec = orchestrator.run_panel(client, ep, av, 0, "fake")
+        step = next(c["user"] for c in client.calls if c["role"] == "chairstep")
+        block = step.split("Skeptic's missing evidence:\n")[1].split("\n\nCredits left:")[0]
+        assert block == ("\n".join(f"- {m}" for m in expected) if expected else "none")
+        assert rec["chair_steps"][0]["skeptic_missing"] == expected
+        if missing:
+            assert rec["chair_steps"][1]["skeptic_missing"] == ["JTSJOL"]
+        final = next(c["user"] for c in client.calls if c["role"] == "chair")
+        assert "Skeptic's missing evidence:" not in final
+
+    client = Scripted()
+    orchestrator.run_single(client, ep, av, 0, "fake")
+    assert all("Skeptic's missing evidence:" not in c["user"] for c in client.calls)
+
+
+def test_panel_and_single_same_buy_turns_and_budget(gk, nowcasts):
+    ep = {"episode": "2024-02-20", "target_month": "2024-02"}
+    av = evidence.episode_evidence(gk, ep["episode"], ep["target_month"], nowcasts)
+    for run in (orchestrator.run_panel, orchestrator.run_single):
+        client = Scripted(one_per_turn=True)
+        rec = run(client, ep, av, 0, "fake")
+        assert len(rec["chair_steps"]) == 3
+        assert rec["credits"] == 3
+        assert rec["prompt_version"] == "panel-v2"
+        assert len([c for c in client.calls if c["role"] == "chair"]) == 1
+        final = next(c["user"] for c in client.calls if c["role"] == "chair")
+        third_purchase = rec["chair_steps"][2]["requests"][0]
+        assert f"[{third_purchase}]" in final
+        assert third_purchase in rec["evidence"]
+
+    from src.agents import config
+
+    assert evidence.BUDGET == config.BUDGET == 4
+    assert orchestrator.MAX_ROUNDS == config.MAX_BUY_TURNS == 3
 
 
 def test_evidence_respects_cutoff(gk, nowcasts):
@@ -83,6 +147,7 @@ def test_run_writes_valid_runlog_and_majority(gk, nowcasts, tmp_path):
                             nowcasts=nowcasts, log=lambda *_: None)
     df = runlog.read_runs(path)
     assert sorted(df["system"].value_counts().items()) == [("majority_vote", 2), ("panel", 2), ("single_agent", 2)]
+    assert set(df["prompt_version"]) == {"panel-v2"}
     mv = df[df.system == "majority_vote"].iloc[0]
     assert len(mv["members"]) == orchestrator.N_VOTERS
     # resume: nothing left to do, nothing duplicated
