@@ -42,10 +42,11 @@ def nowcasts():
 
 
 class Scripted(llm.FakeChat):
-    def __init__(self, missing=None, one_per_turn=False):
+    def __init__(self, missing=None, one_per_turn=False, failed_seed=None):
         self.calls = []
         self.missing = missing
         self.one_per_turn = one_per_turn
+        self.failed_seed = failed_seed
 
     def __call__(self, system, user, temperature, max_tokens, json_mode=True, seed=None):
         role = re.search(r"ROLE:\s*(\w+)", system).group(1)
@@ -56,6 +57,8 @@ class Scripted(llm.FakeChat):
         if role == "chairstep" and self.one_per_turn:
             menu = re.findall(r"^- (\w+) \(cost", user, flags=re.M)
             return json.dumps({"action": "request", "requests": menu[:1], "reason": "more"}), 10
+        if role == "chair" and self.failed_seed is not None and seed == self.failed_seed:
+            return "not JSON", 10
         return super().__call__(system, user, temperature, max_tokens, json_mode, seed)
 
 
@@ -150,10 +153,86 @@ def test_run_writes_valid_runlog_and_majority(gk, nowcasts, tmp_path):
     assert set(df["prompt_version"]) == {"panel-v2"}
     mv = df[df.system == "majority_vote"].iloc[0]
     assert len(mv["members"]) == orchestrator.N_VOTERS
+    assert list(mv["voter_temperatures"]) == [0.3, 0.3, 0.3]
+    assert set(df[df.system != "majority_vote"]["temperature"]) == {0.3}
     # resume: nothing left to do, nothing duplicated
     orchestrator.run(orchestrator.SYSTEMS, eps, llm.FakeChat(), "fake", out_dir=tmp_path, gk=gk,
                      nowcasts=nowcasts, log=lambda *_: None)
     assert len(runlog.read_runs(path)) == 6
+
+
+@pytest.mark.parametrize("failed_seed", [None, 2])
+def test_voters_get_own_temperature(gk, nowcasts, tmp_path, failed_seed):
+    eps = pd.DataFrame({"episode": ["2024-02-20"], "target_month": ["2024-02"]})
+    client = Scripted(failed_seed=failed_seed)
+    path = orchestrator.run(["majority_vote"], eps, client, "fake", seed=1, workers=3, out_dir=tmp_path,
+                            gk=gk, nowcasts=nowcasts, log=lambda *_: None, mv_temps=[0.3, 0.7, 1.0])
+    mv = json.loads(path.read_text().strip())
+    assert mv["voter_temperatures"] == [0.3, 0.7, 1.0]
+    assert [v["temperature"] for v in mv["voters"]] == [0.3, 0.7, 1.0]
+    assert [v["seed"] for v in mv["voters"]] == [1, 2, 3]
+    assert [v["voter"] for v in mv["voters"]] == [0, 1, 2]
+    assert len(mv["members"]) == 3
+    assert "temperature" not in mv
+    for voter, member in zip(mv["voters"], mv["members"]):
+        assert set(voter) == {"voter", "temperature", "seed", "purchases", "forecast", "interval", "parse_failed"}
+        assert voter["purchases"] == [a for a in member["acquired"] if a != "UNRATE"]
+        assert voter["forecast"] == member["forecast"]
+        assert voter["interval"] == [member["lo80"], member["hi80"]]
+        assert voter["parse_failed"] == (voter["seed"] == failed_seed)
+    assert mv["parse_failures"] == (0 if failed_seed is None else 1)
+    for role in ("chairstep", "chair"):
+        used = {(c["seed"], c["temperature"]) for c in client.calls if c["role"] == role}
+        assert used == {(1, 0.3), (2, 0.7), (3, 1.0)}
+
+
+def test_mv_temps_validation():
+    assert orchestrator.check_mv_temps(None, orchestrator.SYSTEMS) == [0.3, 0.3, 0.3]
+    for bad in ([], [0.3, 0.7], [0.3, float("nan"), 1.0], [0.3, float("inf"), 1.0],
+                [0.3, -1.0, 1.0], [0.3, 0.7, 2.1]):
+        with pytest.raises(ValueError):
+            orchestrator.check_mv_temps(bad, ["majority_vote"])
+    with pytest.raises(ValueError, match="voter 0"):
+        orchestrator.check_mv_temps([0.8, 0.8, 0.8], orchestrator.SYSTEMS)
+    assert orchestrator.check_mv_temps([0.8, 0.8, 0.8], ["majority_vote"]) == [0.8, 0.8, 0.8]
+
+
+def test_cli_output_limit_and_temperatures(gk, nowcasts, tmp_path, monkeypatch):
+    episodes_path = tmp_path / "episodes.csv"
+    pd.DataFrame({"episode": ["2024-02-20", "2024-03-20", "2024-04-20"],
+                  "target_month": ["2024-02", "2024-03", "2024-04"]}).to_csv(episodes_path, index=False)
+    monkeypatch.setattr(orchestrator, "EPISODES_PATH", episodes_path)
+    monkeypatch.setattr(orchestrator, "EVIDENCE_PATH", episodes_path)
+    monkeypatch.setattr(orchestrator, "load_gatekeeper", lambda *_: gk)
+    monkeypatch.setattr(orchestrator, "load_model_nowcasts", lambda: nowcasts)
+    monkeypatch.setenv("MACRO_LLM_BACKEND", "fake")
+    out_dir = tmp_path / "cli-run"
+    out_dir.mkdir()
+    manifest = out_dir / "manifest.json"
+    manifest.write_text('{"status": "running"}')
+    argv = ["--backend", "fake", "--episodes", "dev", "--limit", "2", "--seed", "1",
+            "--workers", "2", "--mv-temps", "0.3,0.7,1.0", "--out-dir", str(out_dir)]
+    assert orchestrator.main(argv) == out_dir
+    meta = json.loads((out_dir / "run.json").read_text())
+    assert meta["run_id"] == "cli-run"
+    assert meta["episodes"] == ["2024-02-20", "2024-03-20"]
+    assert meta["mv_temperatures"] == [0.3, 0.7, 1.0]
+    assert meta["max_buy_turns"] == 3
+    assert json.loads(manifest.read_text()) == {"status": "running"}
+    records = [json.loads(line) for line in (out_dir / "runs.jsonl").read_text().splitlines()]
+    assert {(r["system"], r["episode"]) for r in records} == {
+        (s, e) for s in orchestrator.SYSTEMS for e in meta["episodes"]
+    }
+    assert all(r["voter_temperatures"] == [0.3, 0.7, 1.0]
+               for r in records if r["system"] == "majority_vote")
+    with pytest.raises(SystemExit) as exc:
+        orchestrator.main(argv)
+    assert exc.value.code == 2
+    invalid_dir = tmp_path / "invalid-limit"
+    with pytest.raises(SystemExit) as exc:
+        orchestrator.main(["--limit", "0", "--out-dir", str(invalid_dir)])
+    assert exc.value.code == 2
+    assert not invalid_dir.exists()
 
 
 def test_redecide_plugs_into_faithfulness(gk, nowcasts, monkeypatch, tmp_path):
@@ -175,3 +254,4 @@ def test_select_pilot_episodes():
     eps = pd.DataFrame({"episode": [str(d.date()) for d in pd.date_range("2024-01-20", periods=33, freq="MS")]})
     pilot = orchestrator.select_episodes(eps, ["pilot"])
     assert len(pilot) == 12 and pilot.episode.iloc[0] == eps.episode.iloc[0] and pilot.episode.iloc[-1] == eps.episode.iloc[-1]
+    assert orchestrator.select_episodes(eps, ["dev"]).equals(pilot)

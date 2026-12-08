@@ -74,14 +74,14 @@ def skeptic_block(missing: list[str] | None) -> str:
 
 
 def next_step(client, episode, target_month, evidence, debate, menu, credits_left, usage: Usage, seed=None,
-              single=False, missing: list[str] | None = None) -> dict:
+              single=False, missing: list[str] | None = None, temperature=CHAIR_TEMPERATURE) -> dict:
     system = SINGLE_STEP_SYSTEM if single else STEP_SYSTEM
     user = (
         f"{task_header(episode, target_month)}\n\nEvidence bought so far:\n{evidence_block(evidence)}\n\n"
         f"{discussion_text(debate)}{'' if single else skeptic_block(missing)}\n"
         f"Credits left: {credits_left}. Evidence you can still buy:\n{menu}\n\n{STEP_SCHEMA}"
     )
-    out = ask_json(client, system, user, usage, CHAIR_TEMPERATURE, 150, seed, role="chair_step")
+    out = ask_json(client, system, user, usage, temperature, 150, seed, role="chair_step")
     action = str(out.get("action", "commit")).lower()
     return {"action": "request" if action == "request" else "commit",
             "requests": [str(r).upper() for r in out.get("requests", []) or []],
