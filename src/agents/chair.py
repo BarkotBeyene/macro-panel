@@ -16,6 +16,7 @@ the orchestrator uses. It sends no seed, so repeats show sampling noise.
 
 from __future__ import annotations
 
+import sys
 import threading
 
 from src.agents.common import RULES, as_rate, clean_cited, clean_interval, task_header
@@ -68,14 +69,20 @@ SINGLE_STEP_SYSTEM = (
 )
 
 
+def skeptic_block(missing: list[str] | None) -> str:
+    items = "\n".join(f"- {m}" for m in missing) if missing else "none"
+    return f"Skeptic's missing evidence:\n{items}\n"
+
+
 def next_step(client, episode, target_month, evidence, debate, menu, credits_left, usage: Usage, seed=None,
-              single=False) -> dict:
+              single=False, missing: list[str] | None = None, temperature=CHAIR_TEMPERATURE) -> dict:
     system = SINGLE_STEP_SYSTEM if single else STEP_SYSTEM
     user = (
         f"{task_header(episode, target_month)}\n\nEvidence bought so far:\n{evidence_block(evidence)}\n\n"
-        f"{discussion_text(debate)}\nCredits left: {credits_left}. Evidence you can still buy:\n{menu}\n\n{STEP_SCHEMA}"
+        f"{discussion_text(debate)}{'' if single else skeptic_block(missing)}\n"
+        f"Credits left: {credits_left}. Evidence you can still buy:\n{menu}\n\n{STEP_SCHEMA}"
     )
-    out = ask_json(client, system, user, usage, CHAIR_TEMPERATURE, 150, seed, role="chair_step")
+    out = ask_json(client, system, user, usage, temperature, 150, seed, role="chair_step")
     action = str(out.get("action", "commit")).lower()
     return {"action": "request" if action == "request" else "commit",
             "requests": [str(r).upper() for r in out.get("requests", []) or []],
@@ -126,8 +133,9 @@ def redecide(record: dict, evidence: dict, discussion=_SAVED, seed=None) -> floa
     (panel) or none (single agent); the scrubbed-discussion variant passes the
     scrubbed debate dict here so saved and scrubbed run through the same call.
     ``seed`` is passed to the model (None = unseeded); the noise floor uses
-    seeds 1..5. If the model's reply has no usable number, the saved forecast is
-    returned so a parse failure is not mistaken for an effect of the evidence.
+    seeds 1..5. If the model's reply has no usable number, log REDECIDE_PARSE_FAIL
+    to stderr and retain the saved forecast. These fallbacks must be counted
+    when reporting faithfulness results.
     """
     if discussion is _SAVED:
         debate = _as_dict(record.get("debate")) if record.get("system") == "panel" else None
@@ -136,4 +144,7 @@ def redecide(record: dict, evidence: dict, discussion=_SAVED, seed=None) -> floa
     target = record.get("target_month")
     target = f"{target:%Y-%m}" if hasattr(target, "strftime") else str(target)[:7]
     out = commit(_shared_client(), record["episode"], target, dict(evidence), debate, Usage(), seed=seed)
-    return out["forecast"] if out["forecast"] is not None else float(record["forecast"])
+    if out["forecast"] is None:
+        print(f"REDECIDE_PARSE_FAIL {record.get('system')} {record.get('episode')}", file=sys.stderr, flush=True)
+        return float(record["forecast"])
+    return out["forecast"]

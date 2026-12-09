@@ -20,10 +20,10 @@ from pathlib import Path
 
 import pandas as pd
 
+from src.agents.config import BUDGET as BUDGET
 from src.gatekeeper import REPO_ROOT, Gatekeeper
 
 TARGET = "UNRATE"
-BUDGET = 4
 COSTS = {
     "PAYEMS": 1, "ICSA": 1, "CCSA": 1, "JTSJOL": 1, "INDPRO": 1, "CPIAUCSL": 1, "FEDFUNDS": 1,
     "CHRONOS2": 1, "TIMESFM3": 1,

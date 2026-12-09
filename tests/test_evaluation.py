@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from src.agents import report
 from src.evaluation import costs, faithfulness, forecasting, runlog
 
 
@@ -59,6 +60,15 @@ def test_compare_to_reference(runs):
     comp = forecasting.compare_to(df, "no_change", n_boot=200)
     row = comp.iloc[0]
     assert row.system == "panel" and row.mae_diff == pytest.approx(-0.075) and row.ci90_high <= 0
+
+
+def test_report_handles_two_episode_smoke_run(runs):
+    records = runlog.read_runs(runs[0])
+    records = records[records["episode"].isin(records["episode"].unique()[:2])]
+    scores, comparison, summary_costs = report.h3_table(records, forecasting.load_truth(runs[1]))
+    assert scores.set_index("system")["n"].to_dict() == {"no_change": 2, "panel": 2}
+    assert comparison.empty
+    assert set(summary_costs["system"]) == {"no_change", "panel"}
 
 
 def test_unpublished_month_is_dropped(runs, tmp_path):

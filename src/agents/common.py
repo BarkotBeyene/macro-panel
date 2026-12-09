@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-PROMPT_VERSION = "panel-v1"
+from src.agents.config import PROMPT_VERSION as PROMPT_VERSION
 
 RULES = (
     "Rules: use only the evidence shown; data published after the forecast date are unknown to you. "
