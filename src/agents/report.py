@@ -58,7 +58,9 @@ def _order(df, col="system"):
 def h3_table(runs: pd.DataFrame, truth: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     df = attach_truth(runs, truth)
     scores = _order(score(df))
-    comp = _order(compare_to(df, "no_change")) if "no_change" in set(df.system) else pd.DataFrame()
+    comp = compare_to(df, "no_change") if "no_change" in set(df.system) else pd.DataFrame()
+    if not comp.empty:
+        comp = _order(comp)
     costs = _order(summarize_costs(runs))
     return scores, comp, costs
 

@@ -329,6 +329,12 @@ def main(argv=None) -> Path:
     args = p.parse_args(argv)
     if args.limit is not None and args.limit < 1:
         p.error("--limit must be at least 1")
+    meta = json.loads((Path(args.resume) / "run.json").read_text()) if args.resume else None
+    if meta is not None:
+        if meta.get("prompt_version") != PROMPT_VERSION:
+            p.error(f"run used {meta.get('prompt_version')}, code is {PROMPT_VERSION}: not resuming a different prompt")
+        args.backend, args.model = meta["backend"], meta["model"]
+        args.url = meta.get("url") or args.url
 
     import os
 
@@ -340,9 +346,8 @@ def main(argv=None) -> Path:
     model = os.getenv("MACRO_LLM_MODEL", DEFAULT_MODEL)
 
     episodes = select_episodes(pd.read_csv(EPISODES_PATH), args.episodes)
-    if args.resume:
+    if meta is not None:
         out_dir = Path(args.resume)
-        meta = json.loads((out_dir / "run.json").read_text())
         args.systems, args.seed = meta["systems"], meta["seed"]
         args.mv_temps = meta.get("mv_temperatures")
         episodes = select_episodes(pd.read_csv(EPISODES_PATH), ["all"])

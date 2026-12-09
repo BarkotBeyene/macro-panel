@@ -225,6 +225,22 @@ def test_cli_output_limit_and_temperatures(gk, nowcasts, tmp_path, monkeypatch):
     }
     assert all(r["voter_temperatures"] == [0.3, 0.7, 1.0]
                for r in records if r["system"] == "majority_vote")
+    (out_dir / "runs.jsonl").write_text("\n".join(json.dumps(r) for r in records[:-1]) + "\n")
+    original_make_client = orchestrator.make_client
+    clients = []
+
+    def make_client(backend, model, url, load_4bit):
+        clients.append((backend, model, url))
+        return original_make_client(backend, model, url, load_4bit)
+
+    monkeypatch.setattr(orchestrator, "make_client", make_client)
+    monkeypatch.setenv("MACRO_LLM_BACKEND", "openai")
+    monkeypatch.setenv("MACRO_LLM_MODEL", "wrong-model")
+    assert orchestrator.main(["--resume", str(out_dir)]) == out_dir
+    assert clients == [(meta["backend"], meta["model"], meta["url"])]
+    resumed = runlog.read_runs(out_dir / "runs.jsonl")
+    assert len(resumed) == 6
+    assert set(resumed["model"]) == {meta["model"]}
     with pytest.raises(SystemExit) as exc:
         orchestrator.main(argv)
     assert exc.value.code == 2
@@ -233,6 +249,25 @@ def test_cli_output_limit_and_temperatures(gk, nowcasts, tmp_path, monkeypatch):
         orchestrator.main(["--limit", "0", "--out-dir", str(invalid_dir)])
     assert exc.value.code == 2
     assert not invalid_dir.exists()
+
+
+def test_resume_rejects_different_prompt_before_client(tmp_path, monkeypatch):
+    (tmp_path / "run.json").write_text(json.dumps({"prompt_version": "panel-v1"}))
+    clients = []
+    monkeypatch.setattr(orchestrator, "make_client", lambda *args: clients.append(args))
+    with pytest.raises(SystemExit) as exc:
+        orchestrator.main(["--resume", str(tmp_path)])
+    assert exc.value.code == 2
+    assert not clients
+
+
+@pytest.mark.parametrize("forecast", [None, 4.1])
+def test_redecide_logs_only_unusable_forecasts(monkeypatch, capsys, forecast):
+    monkeypatch.setattr(chair, "_client", llm.FakeChat())
+    monkeypatch.setattr(chair, "commit", lambda *args, **kwargs: {"forecast": forecast})
+    record = {"system": "panel", "episode": "2024-02-20", "target_month": "2024-02", "forecast": 3.9}
+    assert chair.redecide(record, {}) == (3.9 if forecast is None else forecast)
+    assert capsys.readouterr().err == ("REDECIDE_PARSE_FAIL panel 2024-02-20\n" if forecast is None else "")
 
 
 def test_redecide_plugs_into_faithfulness(gk, nowcasts, monkeypatch, tmp_path):
