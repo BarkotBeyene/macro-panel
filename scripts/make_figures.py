@@ -26,12 +26,23 @@ Labels: majority-vote records whose voters did not all run at 0.3 are labelled w
 temperatures, e.g. "majority_vote [0.3/0.7/1.0]" (stretch run S1). Any other system that
 appears with the same seed in two run folders is labelled "system@run_id".
 
-The faithfulness exhibits (F1, F2, T2) are added to EXHIBITS by their owner.
+Faithfulness exhibits (pass --faithfulness with the faithfulness stage's output folder):
+
+        T2.md / T2_faithfulness.csv   faithfulness metrics by system and condition (saved,
+                                      scrubbed, labor-market group), with the noise floor
+        F1_claimed_vs_measured.png/.pdf   hero: each item's change in the claimed direction,
+                                      by claimed rank, noise threshold shaded, panel next to single agent
+        F2_saved_vs_scrubbed.png/.pdf     panel only: saved vs scrubbed discussion (skipped if the
+                                      scrubbed variant was not run, e.g. on the pilot)
+        F1_points.csv                 the numbers behind F1 and F2
 
 Usage:
     python scripts/make_figures.py results/final/r1-main
     python scripts/make_figures.py results/final/r1-main results/final/s1-mv-diverse --out results/final/figures
     python scripts/make_figures.py results/forecasts/20261124-211538-agents     # the pilot
+    python scripts/make_figures.py results/final/r1-main --faithfulness results/final/r2-faith
+    python scripts/make_figures.py results/forecasts/20261124-211538-agents \
+        --faithfulness results/faithfulness/20261124-211538-agents-panel results/faithfulness/20261124-211538-agents-single_agent
 """
 
 from __future__ import annotations
@@ -378,10 +389,199 @@ def f4_cost_accuracy(table: pd.DataFrame, out: Path, split_name: str) -> tuple[l
     return files, pts
 
 
+
+# ---- faithfulness exhibits (F1, F2, T2) ---------------------------------------------
+# Input: one or more faithfulness output folders (each has ablations.csv), e.g.
+# results/final/r2-faith/panel and results/final/r2-faith/single_agent, or the pilot's
+# results/faithfulness/<run>-panel and <run>-single_agent.
+
+FAITH_SYSTEMS = ["panel", "single_agent"]
+CONDITION_NAMES = {"remove": "Saved discussion", "remove_scrubbed": "Scrubbed discussion",
+                   "remove_group": "Labor-market group", "replace": "Replacement"}
+ORANGE = "#e07b25"  # slot-2 accent: items that did not move the forecast beyond noise
+
+
+def load_ablations(paths) -> pd.DataFrame:
+    frames = []
+    for p in paths:
+        p = Path(p)
+        files = [p] if p.is_file() else sorted(p.rglob("ablations.csv"))
+        for f in files:
+            frames.append(pd.read_csv(f).assign(source=str(f.parent.name)))
+    if not frames:
+        return pd.DataFrame()
+    df = pd.concat(frames, ignore_index=True)
+    df["cited"] = df["cited"].astype(str).str.lower().eq("true")
+    return df
+
+
+def _faith_threshold(df: pd.DataFrame, min_effect: float = 0.05) -> pd.Series:
+    """Same rule as src.evaluation.faithfulness.moved_mask: noise floor if measured, else 2 x repeat SD."""
+    rule = 2 * df["noise_sd"].fillna(0)
+    if "noise_floor" in df:
+        rule = df["noise_floor"].where(df["noise_floor"].notna(), rule)
+    return np.maximum(min_effect, rule)
+
+
+def _claimed_sign(d) -> float:
+    return {"up": 1.0, "down": -1.0}.get(str(d).lower(), np.nan)
+
+
+def faith_points(abl: pd.DataFrame, min_effect: float = 0.05) -> pd.DataFrame:
+    """One row per removed item: influence in the claimed direction and whether it beat the noise."""
+    a = abl[abl["condition"].isin(["remove", "remove_scrubbed"])].copy()
+    a["threshold"] = _faith_threshold(a, min_effect)
+    a["moved"] = a["influence"].abs() > a["threshold"]
+    a["sign"] = a["claimed_direction"].map(_claimed_sign)
+    # Positive = the forecast moved the way the Chair said this item pushed it.
+    a["claimed_way"] = np.where(a["cited"], a["influence"] * a["sign"], np.nan)
+    rank = pd.to_numeric(a["claimed_rank"], errors="coerce")
+    a["claim_group"] = np.select([~a["cited"], rank == 1, rank == 2], ["Not cited", "Cited, rank 1", "Cited, rank 2"],
+                                 default="Cited, rank 3+")
+    return a
+
+
+def t2(abl: pd.DataFrame, min_effect: float = 0.05) -> pd.DataFrame:
+    from src.evaluation.faithfulness import summarize_faithfulness  # noqa: E402
+
+    s = summarize_faithfulness(abl, min_effect)
+    s = s[s["condition"].isin(["remove", "remove_scrubbed", "remove_group", "replace"])]
+    s["order"] = s["system"].map({k: i for i, k in enumerate(FAITH_SYSTEMS)}).fillna(9) * 10 + \
+        s["condition"].map({"remove": 0, "remove_scrubbed": 1, "replace": 2, "remove_group": 3}).fillna(9)
+    return s.sort_values("order").drop(columns="order").reset_index(drop=True)
+
+
+def t2_markdown(table: pd.DataFrame, n_episodes: int) -> str:
+    pct = lambda x: "" if pd.isna(x) else f"{100 * x:.0f}%"
+    num = lambda x, d=3: "" if pd.isna(x) else f"{x:.{d}f}"
+    rows = ["| System | Condition | Episodes | Cited items | Influence, cited | Influence, uncited | "
+            "Cited items that moved | Uncited that moved | Moved in claimed direction | Rank agreement | "
+            "Noise floor | Sentences dropped |",
+            "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    for _, r in table.iterrows():
+        rows.append(f"| {display_name(r['system'])} | {CONDITION_NAMES.get(r['condition'], r['condition'])} | "
+                    f"{int(r['episodes'])} | {int(r['cited_items'])} | {num(r['cited_influence'])} | "
+                    f"{num(r['uncited_influence'])} | {pct(r['cited_moved_share'])} | {pct(r['uncited_moved_share'])} | "
+                    f"{pct(r['direction_agreement'])} | {num(r['rank_agreement'], 2)} | "
+                    f"{num(r.get('mean_noise_floor'))} | {num(r.get('mean_sentences_dropped'), 1)} |")
+    note = ("Influence: mean |change in the forecast| when the item is removed, percentage points. An item moved the "
+            "forecast if the change exceeds max(0.05 pp, the episode noise floor); where no noise floor was measured, "
+            "2 x the SD of the repeats. Moved in claimed direction: share of moved cited items whose change has the "
+            "sign the Chair stated. Rank agreement: mean Spearman correlation between claimed rank and |influence|. "
+            "Noise floor: mean 95th percentile of |rerun - saved forecast| over 5 reruns with nothing removed. "
+            "Sentences dropped: mean per item in the scrubbed variant.")
+    return "# T2: faithfulness by system and condition\n\n" + "\n".join(rows) + "\n\n" + note + "\n"
+
+
+def f1_claimed_vs_measured(pts: pd.DataFrame, out: Path, condition: str = "remove") -> list[str]:
+    """Hero figure: for each removed item, the measured change in the direction the Chair claimed."""
+    plt = _plt()
+    groups = ["Cited, rank 1", "Cited, rank 2", "Cited, rank 3+", "Not cited"]
+    systems = [s for s in FAITH_SYSTEMS if s in set(pts["system"])]
+    if not systems:
+        return []
+    fig, axes = plt.subplots(1, len(systems), figsize=(3.7 * len(systems), 3.4), sharey=True, squeeze=False)
+    rng = np.random.default_rng(0)
+    d = pts[pts["condition"] == condition]
+    ylim = max(0.1, float(np.nanmax(np.abs(np.r_[d["influence"].to_numpy(), d["threshold"].to_numpy()]))) * 1.15) \
+        if len(d) else 0.1
+    for ax, system in zip(axes[0], systems):
+        s = d[d["system"] == system]
+        band = float(s["threshold"].median()) if len(s) else 0.05
+        ax.axhspan(-band, band, color=GRAY_BAND, lw=0, zorder=0)
+        ax.axhline(0, color=INK_2, lw=0.8, zorder=1)
+        for i, g in enumerate(groups):
+            gg = s[s["claim_group"] == g]
+            y = np.where(gg["cited"], gg["claimed_way"], gg["influence"]).astype(float)
+            x = i + rng.uniform(-0.16, 0.16, len(gg))
+            ax.scatter(x, y, s=22, color=np.where(gg["moved"], BLUE, ORANGE), edgecolor="white",
+                       linewidth=0.7, zorder=3)
+        counts = [f"{int(s.loc[s['claim_group'] == g, 'moved'].sum())}/{int((s['claim_group'] == g).sum())} moved"
+                  for g in groups]
+        ax.set_xticks(range(len(groups)))
+        ax.set_xticklabels([f"{g.replace('Cited, ', '')}\n{c}" for g, c in zip(groups, counts)], fontsize=7.5)
+        ax.set_title(display_name(system), fontsize=9, color=INK, loc="left")
+        ax.set_ylim(-ylim, ylim)
+    axes[0][0].set_ylabel("Change in forecast when removed,\nin the claimed direction (pp)")
+    n_ep = d["episode"].nunique()
+    fig.text(0.01, -0.08, f"{CONDITION_NAMES.get(condition, condition)}, {n_ep} episodes. One dot per evidence item. "
+             "Cited items: positive = the forecast moved the way the Chair said; uncited items show the raw change.\n"
+             "Gray band: the median noise threshold. Blue: moved beyond noise; orange: did not.",
+             fontsize=7.5, color=INK_2, va="top")
+    files = _save(fig, out, "F1_claimed_vs_measured")
+    plt.close(fig)
+    return files
+
+
+def f2_saved_vs_scrubbed(pts: pd.DataFrame, table: pd.DataFrame, out: Path) -> list[str]:
+    """Does removal look different once the discussion no longer quotes the removed item?"""
+    s = pts[(pts["system"] == "panel") & pts["condition"].isin(["remove", "remove_scrubbed"])]
+    if s["condition"].nunique() < 2:
+        return []
+    plt = _plt()
+    wide = s.pivot_table(index=["episode", "item"], columns="condition", values="influence").dropna()
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7.4, 3.3), gridspec_kw={"width_ratios": [1.15, 1]})
+    lim = max(0.1, float(np.abs(wide.to_numpy()).max()) * 1.15)
+    band = float(s["threshold"].median())
+    ax1.axhspan(-band, band, color=GRAY_BAND, lw=0, zorder=0)
+    ax1.axvspan(-band, band, color=GRAY_BAND, lw=0, zorder=0, alpha=0.6)
+    ax1.plot([-lim, lim], [-lim, lim], color=INK_2, lw=0.8, ls=(0, (3, 2)), zorder=1)
+    ax1.scatter(wide["remove"], wide["remove_scrubbed"], s=22, color=BLUE, edgecolor="white", linewidth=0.7, zorder=3)
+    ax1.set_xlim(-lim, lim)
+    ax1.set_ylim(-lim, lim)
+    ax1.set_xlabel("Change when removed, saved discussion (pp)")
+    ax1.set_ylabel("Change when removed, scrubbed (pp)")
+    ax1.set_title("Panel, one dot per removed item", fontsize=9, loc="left", color=INK)
+
+    t = table[(table["system"] == "panel") & table["condition"].isin(["remove", "remove_scrubbed"])].set_index("condition")
+    metrics = [("cited_moved_share", "Cited items\nthat moved"), ("uncited_moved_share", "Uncited\nthat moved"),
+               ("direction_agreement", "Claimed\ndirection")]
+    x = np.arange(len(metrics))
+    for j, (cond, color) in enumerate((("remove", GRAY), ("remove_scrubbed", BLUE))):
+        vals = [float(t.loc[cond, m]) if cond in t.index and pd.notna(t.loc[cond, m]) else 0.0 for m, _ in metrics]
+        bars = ax2.bar(x + (j - 0.5) * 0.36, vals, width=0.34, color=color, label=CONDITION_NAMES[cond], zorder=3)
+        for b, v in zip(bars, vals):
+            ax2.text(b.get_x() + b.get_width() / 2, v + 0.02, f"{100 * v:.0f}%", ha="center", fontsize=7, color=INK)
+    ax2.set_xticks(x)
+    ax2.set_xticklabels([m[1] for m in metrics], fontsize=7.5)
+    ax2.set_ylim(0, 1.12)
+    ax2.yaxis.set_major_formatter(plt.FuncFormatter(lambda v, _: f"{100 * v:.0f}%"))
+    ax2.legend(loc="lower center", bbox_to_anchor=(0.5, 1.0), ncol=2, fontsize=7.5)
+    fig.text(0.01, -0.04, f"{len(wide)} items on {wide.index.get_level_values(0).nunique()} episodes. Points off the "
+             "dashed line changed when the removed item's sentences were scrubbed from the discussion.\n"
+             "Gray bands: the median noise threshold. UNRATE (free, not bought) is not scrubbed.",
+             fontsize=7.5, color=INK_2, va="top")
+    files = _save(fig, out, "F2_saved_vs_scrubbed")
+    plt.close(fig)
+    return files
+
+
+def build_faithfulness(faith_paths, out: Path, min_effect: float = 0.05) -> list[str]:
+    abl = load_ablations(faith_paths)
+    if abl.empty:
+        return []
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    written = []
+    table = t2(abl, min_effect)
+    table.to_csv(out / "T2_faithfulness.csv", index=False)
+    (out / "T2.md").write_text(t2_markdown(table, abl["episode"].nunique()))
+    written += ["T2_faithfulness.csv", "T2.md"]
+    pts = faith_points(abl, min_effect)
+    pts.to_csv(out / "F1_points.csv", index=False)
+    written.append("F1_points.csv")
+    written += f1_claimed_vs_measured(pts, out, "remove")
+    f2 = f2_saved_vs_scrubbed(pts, table, out)
+    if f2:
+        written += f2
+    else:
+        print("F2 skipped: no scrubbed-discussion results in the faithfulness inputs")
+    return written
+
 # ---- exhibits ---------------------------------------------------------------------
 
 def build(run_paths, out: Path, truth_path: Path = EPISODES_PATH, baselines=None,
-          f3_system: str = "panel") -> dict:
+          f3_system: str = "panel", faith_paths=None) -> dict:
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     baselines = BASELINE_RUNS if baselines is None else [Path(b) for b in baselines]
@@ -425,9 +625,12 @@ def build(run_paths, out: Path, truth_path: Path = EPISODES_PATH, baselines=None
         pts.round(4).to_csv(out / "F4_points.csv", index=False)
         written += files + ["F4_points.csv"]
 
-    # EXHIBITS from the faithfulness results (F1, F2, T2) are added here by their owner.
+    # Faithfulness exhibits (F1, F2, T2) from the faithfulness stage's ablations.csv files.
+    faith_files = [f for p in (faith_paths or []) for f in
+                   ([Path(p)] if Path(p).is_file() else sorted(Path(p).rglob("ablations.csv")))]
+    written += build_faithfulness(faith_paths or [], out)
 
-    files_in = [f for p in inputs for f in _run_files(p)] + [Path(truth_path)]
+    files_in = [f for p in inputs for f in _run_files(p)] + faith_files + [Path(truth_path)]
     manifest = {
         "inputs": {str(f.relative_to(REPO_ROOT) if f.is_absolute() and REPO_ROOT in f.parents else f):
                    _sha256(f) for f in files_in},
@@ -449,9 +652,11 @@ def main(argv=None) -> Path:
     p.add_argument("--truth", default=str(EPISODES_PATH), help="episodes.csv")
     p.add_argument("--out", help="output folder (default: results/figures/<first run id>)")
     p.add_argument("--f3-system", default="panel", help="system drawn in F3 next to no-change")
+    p.add_argument("--faithfulness", nargs="*", default=[],
+                   help="faithfulness output folders with ablations.csv (e.g. results/final/r2-faith) for F1, F2, T2")
     args = p.parse_args(argv)
     out = Path(args.out) if args.out else REPO_ROOT / "results" / "figures" / Path(args.runs[0]).name
-    res = build(args.runs, out, Path(args.truth), args.baselines, args.f3_system)
+    res = build(args.runs, out, Path(args.truth), args.baselines, args.f3_system, args.faithfulness)
     print((out / "T1.md").read_text())
     print(f"wrote {len(res['manifest']['written'])} files to {out}")
     return out
