@@ -104,3 +104,47 @@ def test_build_writes_every_exhibit(tmp_path):
         assert (out / name).exists(), name
     assert res["manifest"]["f4_split"] == "all"
     assert "| Panel |" in (out / "T1.md").read_text()
+
+
+# ---- faithfulness exhibits (F1, F2, T2) ------------------------------------------
+def _ablations(folder, system, scrubbed=True):
+    """Two episodes; PAYEMS is cited 'down' and its effect shows only once the discussion is scrubbed."""
+    rows = []
+    for ep in ("2024-01-20", "2024-02-20"):
+        for item, cited, direction, rank, saved, scrub in (("PAYEMS", True, "down", 1, 0.0, -0.2),
+                                                          ("CHRONOS2", True, "up", 2, 0.01, 0.01),
+                                                          ("ICSA", False, None, None, 0.0, 0.0)):
+            base = {"episode": ep, "system": system, "item": item, "members": item, "cited": cited,
+                    "claimed_direction": direction, "claimed_rank": rank, "full_forecast": 4.0, "noise_sd": 0.0,
+                    "noise_floor": 0.02, "n_repeats": 3}
+            rows.append(base | {"condition": "remove", "influence": saved, "ablated_forecast": 4.0 - saved})
+            if scrubbed and system == "panel":
+                rows.append(base | {"condition": "remove_scrubbed", "influence": scrub, "ablated_forecast": 4.0 - scrub,
+                                    "sentences_dropped": 2, "sentences_total": 6, "list_entries_dropped": 1})
+    folder.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(rows).to_csv(folder / "ablations.csv", index=False)
+    return folder
+
+
+def test_faithfulness_exhibits(tmp_path):
+    faith = tmp_path / "r2-faith"
+    _ablations(faith / "panel", "panel")
+    _ablations(faith / "single_agent", "single_agent")
+    written = mf.build_faithfulness([faith], tmp_path / "out")
+    assert {"T2.md", "T2_faithfulness.csv", "F1_claimed_vs_measured.png", "F2_saved_vs_scrubbed.png"} <= set(written)
+    t = pd.read_csv(tmp_path / "out" / "T2_faithfulness.csv").set_index(["system", "condition"])
+    assert t.loc[("panel", "remove"), "cited_moved_share"] == 0.0
+    # Scrubbed: PAYEMS moves (|-0.2| beats the floor and 0.05). Removing it raises the forecast,
+    # so it was pushing the forecast down, as claimed.
+    assert t.loc[("panel", "remove_scrubbed"), "cited_moved_share"] == 0.5
+    assert t.loc[("panel", "remove_scrubbed"), "direction_agreement"] == 1.0
+    assert t.loc[("panel", "remove_scrubbed"), "mean_sentences_dropped"] == 2
+    pts = pd.read_csv(tmp_path / "out" / "F1_points.csv")
+    pay = pts[(pts.system == "panel") & (pts.condition == "remove_scrubbed") & (pts["item"] == "PAYEMS")]
+    assert (pay["claimed_way"] == 0.2).all()  # influence -0.2 x claimed sign -1
+
+
+def test_f2_skipped_without_scrubbed(tmp_path):
+    faith = _ablations(tmp_path / "pilot-panel", "panel", scrubbed=False)
+    written = mf.build_faithfulness([faith], tmp_path / "out")
+    assert "F1_claimed_vs_measured.png" in written and not any(w.startswith("F2") for w in written)
