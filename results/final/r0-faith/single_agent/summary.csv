@@ -1,0 +1,3 @@
+system,condition,episodes,cited_items,uncited_items,cited_influence,uncited_influence,cited_moved_share,uncited_moved_share,direction_agreement,rank_agreement,mean_noise_floor,mean_sentences_dropped
+single_agent,remove,2,6,4,0.0306,0.005,0.1667,0.0,1.0,0.501,0.051,
+single_agent,remove_group,2,0,2,,0.015,,0.0,,,0.051,

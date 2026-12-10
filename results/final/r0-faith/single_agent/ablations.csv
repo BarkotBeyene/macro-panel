@@ -1,0 +1,13 @@
+episode,system,condition,item,members,cited,claimed_direction,claimed_rank,full_forecast,ablated_forecast,influence,noise_sd,noise_floor,n_repeats,discussion,sentences_dropped,sentences_total,list_entries_dropped
+2024-01-20,single_agent,remove,UNRATE,UNRATE,True,neutral,3.0,3.72,3.7233,-0.0033,0.01,0.018,3,none,,,
+2024-01-20,single_agent,remove,CHRONOS2,CHRONOS2,True,up,1.0,3.72,3.73,-0.01,0.01,0.018,3,none,,,
+2024-01-20,single_agent,remove,TIMESFM3,TIMESFM3,True,down,2.0,3.72,3.82,-0.1,0.01,0.018,3,none,,,
+2024-01-20,single_agent,remove,PAYEMS,PAYEMS,False,,,3.72,3.7233,-0.0033,0.01,0.018,3,none,,,
+2024-01-20,single_agent,remove,JTSJOL,JTSJOL,False,,,3.72,3.7267,-0.0067,0.01,0.018,3,none,,,
+2024-01-20,single_agent,remove_group,labor_market,"PAYEMS,JTSJOL",False,,,3.72,3.71,0.01,0.01,0.018,3,none,,,
+2024-04-20,single_agent,remove,UNRATE,UNRATE,True,down,3.0,3.85,3.85,0.0,0.0,0.084,3,none,,,
+2024-04-20,single_agent,remove,CHRONOS2,CHRONOS2,True,up,2.0,3.85,3.85,0.0,0.0,0.084,3,none,,,
+2024-04-20,single_agent,remove,TIMESFM3,TIMESFM3,True,up,1.0,3.85,3.92,-0.07,0.0,0.084,3,none,,,
+2024-04-20,single_agent,remove,PAYEMS,PAYEMS,False,,,3.85,3.85,0.0,0.0,0.084,3,none,,,
+2024-04-20,single_agent,remove,ICSA,ICSA,False,,,3.85,3.84,0.01,0.0,0.084,3,none,,,
+2024-04-20,single_agent,remove_group,labor_market,"PAYEMS,ICSA",False,,,3.85,3.83,0.02,0.0,0.084,3,none,,,

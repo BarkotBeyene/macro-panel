@@ -1,0 +1,4 @@
+system,condition,episodes,cited_items,uncited_items,cited_influence,uncited_influence,cited_moved_share,uncited_moved_share,direction_agreement,rank_agreement,mean_noise_floor,mean_sentences_dropped
+panel,remove,33,99,66,0.0171,0.0101,0.0404,0.0152,0.0,0.4179,0.0441,
+panel,remove_group,33,33,0,0.0113,,0.0,,,,0.0441,
+panel,remove_scrubbed,33,72,60,0.0128,0.0112,0.0278,0.0,1.0,0.0829,0.0441,1.4697

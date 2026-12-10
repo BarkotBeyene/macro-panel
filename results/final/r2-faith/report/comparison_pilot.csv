@@ -1,0 +1,7 @@
+system,vs,n_shared,mae_diff,ci90_low,ci90_high,share_better
+ar1,no_change,33,0.0042,0.0003,0.0079,0.3939
+chronos2,no_change,33,0.0015,-0.0101,0.0135,0.4242
+timesfm3,no_change,33,0.007,-0.0002,0.0144,0.3939
+single_agent,no_change,33,0.0097,0.0003,0.0191,0.303
+majority_vote,no_change,33,0.0085,-0.0027,0.0194,0.3939
+panel,no_change,33,0.0179,-0.0018,0.0379,0.303
