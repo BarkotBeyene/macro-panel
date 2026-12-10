@@ -148,3 +148,16 @@ def test_f2_skipped_without_scrubbed(tmp_path):
     faith = _ablations(tmp_path / "pilot-panel", "panel", scrubbed=False)
     written = mf.build_faithfulness([faith], tmp_path / "out")
     assert "F1_claimed_vs_measured.png" in written and not any(w.startswith("F2") for w in written)
+
+
+def test_unrate_excluded_by_default(tmp_path):
+    """UNRATE is free, not bought: out of T2/F1 unless --include-free is given."""
+    folder = _ablations(tmp_path / "panel", "panel")
+    df = pd.read_csv(folder / "ablations.csv")
+    free = df[df["item"] == "PAYEMS"].assign(item="UNRATE", members="UNRATE", cited=True, claimed_rank=3,
+                                             influence=0.5)
+    pd.concat([df, free]).to_csv(folder / "ablations.csv", index=False)
+    assert "UNRATE" not in set(mf.load_ablations([folder])["item"])
+    assert "UNRATE" in set(mf.load_ablations([folder], include_free=True)["item"])
+    mf.build_faithfulness([folder], tmp_path / "out")
+    assert "UNRATE" not in set(pd.read_csv(tmp_path / "out" / "F1_points.csv")["item"])
