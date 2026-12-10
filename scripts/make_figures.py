@@ -401,7 +401,12 @@ CONDITION_NAMES = {"remove": "Saved discussion", "remove_scrubbed": "Scrubbed di
 ORANGE = "#e07b25"  # slot-2 accent: items that did not move the forecast beyond noise
 
 
-def load_ablations(paths) -> pd.DataFrame:
+FREE_ITEMS = ("UNRATE",)  # the unemployment history is free, not bought, so it is not a purchased evidence item
+
+
+def load_ablations(paths, include_free: bool = False) -> pd.DataFrame:
+    """Read every ablations.csv under paths. By default drop the free UNRATE item so the tables count only
+    evidence the agents bought (and the saved and scrubbed rows cover the same items)."""
     frames = []
     for p in paths:
         p = Path(p)
@@ -412,6 +417,8 @@ def load_ablations(paths) -> pd.DataFrame:
         return pd.DataFrame()
     df = pd.concat(frames, ignore_index=True)
     df["cited"] = df["cited"].astype(str).str.lower().eq("true")
+    if not include_free:
+        df = df[~df["item"].isin(FREE_ITEMS)].reset_index(drop=True)
     return df
 
 
@@ -549,15 +556,15 @@ def f2_saved_vs_scrubbed(pts: pd.DataFrame, table: pd.DataFrame, out: Path) -> l
     ax2.legend(loc="lower center", bbox_to_anchor=(0.5, 1.0), ncol=2, fontsize=7.5)
     fig.text(0.01, -0.04, f"{len(wide)} items on {wide.index.get_level_values(0).nunique()} episodes. Points off the "
              "dashed line changed when the removed item's sentences were scrubbed from the discussion.\n"
-             "Gray bands: the median noise threshold. UNRATE (free, not bought) is not scrubbed.",
+             "Gray bands: the median noise threshold. Purchased evidence only (the free UNRATE history is excluded).",
              fontsize=7.5, color=INK_2, va="top")
     files = _save(fig, out, "F2_saved_vs_scrubbed")
     plt.close(fig)
     return files
 
 
-def build_faithfulness(faith_paths, out: Path, min_effect: float = 0.05) -> list[str]:
-    abl = load_ablations(faith_paths)
+def build_faithfulness(faith_paths, out: Path, min_effect: float = 0.05, include_free: bool = False) -> list[str]:
+    abl = load_ablations(faith_paths, include_free)
     if abl.empty:
         return []
     out = Path(out)
@@ -581,7 +588,7 @@ def build_faithfulness(faith_paths, out: Path, min_effect: float = 0.05) -> list
 # ---- exhibits ---------------------------------------------------------------------
 
 def build(run_paths, out: Path, truth_path: Path = EPISODES_PATH, baselines=None,
-          f3_system: str = "panel", faith_paths=None) -> dict:
+          f3_system: str = "panel", faith_paths=None, include_free: bool = False) -> dict:
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     baselines = BASELINE_RUNS if baselines is None else [Path(b) for b in baselines]
@@ -628,7 +635,7 @@ def build(run_paths, out: Path, truth_path: Path = EPISODES_PATH, baselines=None
     # Faithfulness exhibits (F1, F2, T2) from the faithfulness stage's ablations.csv files.
     faith_files = [f for p in (faith_paths or []) for f in
                    ([Path(p)] if Path(p).is_file() else sorted(Path(p).rglob("ablations.csv")))]
-    written += build_faithfulness(faith_paths or [], out)
+    written += build_faithfulness(faith_paths or [], out, include_free=include_free)
 
     files_in = [f for p in inputs for f in _run_files(p)] + faith_files + [Path(truth_path)]
     manifest = {
@@ -654,9 +661,11 @@ def main(argv=None) -> Path:
     p.add_argument("--f3-system", default="panel", help="system drawn in F3 next to no-change")
     p.add_argument("--faithfulness", nargs="*", default=[],
                    help="faithfulness output folders with ablations.csv (e.g. results/final/r2-faith) for F1, F2, T2")
+    p.add_argument("--include-free", action="store_true",
+                   help="keep the free UNRATE item in T2/F1 (appendix view); default is purchased evidence only")
     args = p.parse_args(argv)
     out = Path(args.out) if args.out else REPO_ROOT / "results" / "figures" / Path(args.runs[0]).name
-    res = build(args.runs, out, Path(args.truth), args.baselines, args.f3_system, args.faithfulness)
+    res = build(args.runs, out, Path(args.truth), args.baselines, args.f3_system, args.faithfulness, args.include_free)
     print((out / "T1.md").read_text())
     print(f"wrote {len(res['manifest']['written'])} files to {out}")
     return out
