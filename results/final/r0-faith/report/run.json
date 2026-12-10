@@ -1,0 +1,12 @@
+{
+  "agent_run": "results/final/r0-smoke",
+  "faithfulness": [
+    "results/final/r0-faith/panel",
+    "results/final/r0-faith/single_agent"
+  ],
+  "baselines": [
+    "/home/std-ai/fall2026-genai-team5/results/forecasts/20261124-185909-baselines",
+    "/home/std-ai/fall2026-genai-team5/results/forecasts/20261124-191252-baselines"
+  ],
+  "out": "results/final/r0-faith/report"
+}

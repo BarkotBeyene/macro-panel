@@ -1,0 +1,42 @@
+{
+  "run_id": "r0-smoke",
+  "systems": [
+    "panel",
+    "single_agent",
+    "majority_vote"
+  ],
+  "episodes": [
+    "2024-01-20",
+    "2024-04-20"
+  ],
+  "backend": "openai",
+  "model": "llama3.1:8b",
+  "url": "http://localhost:11434/v1",
+  "prompt_version": "panel-v2",
+  "temperature": 0.3,
+  "mv_temperatures": [
+    0.3,
+    0.3,
+    0.3
+  ],
+  "seed": 1,
+  "max_rounds": 3,
+  "max_buy_turns": 3,
+  "budget_credits": 4,
+  "costs": {
+    "PAYEMS": 1,
+    "ICSA": 1,
+    "CCSA": 1,
+    "JTSJOL": 1,
+    "INDPRO": 1,
+    "CPIAUCSL": 1,
+    "FEDFUNDS": 1,
+    "CHRONOS2": 1,
+    "TIMESFM3": 1
+  },
+  "n_voters": 3,
+  "evidence_table_sha256": "e92f575ebfc6b9662ec5d7ef87e13ddc1fa492349cbb151089b69b8fb79fad6e",
+  "episodes_sha256": "c3e636495229d3ec16f3ff94a0de4e6d73b19292d8eaf90248ffbe4e1d2b89c2",
+  "python": "3.14.10",
+  "created_utc": "2026-12-10T03:25:38+00:00"
+}

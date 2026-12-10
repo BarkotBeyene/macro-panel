@@ -1,0 +1,19 @@
+{
+  "runs": [
+    "results/final/r1-main"
+  ],
+  "decide": "src.agents.chair:redecide",
+  "replacement": null,
+  "systems": [
+    "panel"
+  ],
+  "repeats": 3,
+  "variants": [
+    "saved",
+    "scrubbed"
+  ],
+  "noise_runs": 5,
+  "noise_quantile": 0.95,
+  "min_effect": 0.05,
+  "out": "results/final/r2-faith/panel"
+}

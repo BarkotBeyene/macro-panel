@@ -1,0 +1,80 @@
+{
+  "run_id": "r2-faith",
+  "stage": "faithfulness",
+  "command": "--stage faithfulness --source-run r1-main --run-id r2-faith",
+  "git_commit": "677dd0d316843aafa45d4586b1bb42af71a73988",
+  "prompt_version": "panel-v2",
+  "max_buy_turns": 3,
+  "budget": 4,
+  "backend": "openai",
+  "model": "llama3.1:8b",
+  "url": "http://localhost:11434/v1",
+  "ollama_digest": "46e0c10c039e019119339687c3c1757cc81b9da49709a3b3924863ba87ca666e",
+  "workers": 4,
+  "seed": 1,
+  "start_utc": "2026-12-10T03:45:38+00:00",
+  "status": "ok",
+  "nowcast_files": {
+    "results/forecasts/20261124-185909-baselines/runs.jsonl": "c5b08d511afb4f4eb1cf973fed96d40a0cb5d814bbaa1b4a8e9e5d82c3ed5fb1",
+    "results/forecasts/20261124-191252-baselines/runs.jsonl": "8f84d8cb2c5031447900c56cf5b7643cba0d2cf8dca27fe35f36400ee9bb807b"
+  },
+  "source_run": "r1-main",
+  "evaluated_systems": [
+    "panel",
+    "single_agent"
+  ],
+  "variants": [
+    "saved",
+    "scrubbed"
+  ],
+  "repeats": 3,
+  "noise_runs": 5,
+  "episodes": [
+    "2024-01-20",
+    "2024-02-20",
+    "2024-03-20",
+    "2024-04-20",
+    "2024-05-20",
+    "2024-06-20",
+    "2024-07-20",
+    "2024-08-20",
+    "2024-09-20",
+    "2024-10-20",
+    "2024-11-20",
+    "2024-12-20",
+    "2025-01-20",
+    "2025-02-20",
+    "2025-03-20",
+    "2025-04-20",
+    "2025-05-20",
+    "2025-06-20",
+    "2025-07-20",
+    "2025-08-20",
+    "2025-09-20",
+    "2025-11-20",
+    "2025-12-20",
+    "2026-01-20",
+    "2026-02-20",
+    "2026-03-20",
+    "2026-04-20",
+    "2026-05-20",
+    "2026-06-20",
+    "2026-07-20",
+    "2026-08-20",
+    "2026-09-20",
+    "2026-10-20"
+  ],
+  "source_systems": [
+    "panel",
+    "single_agent",
+    "majority_vote"
+  ],
+  "mv_temperatures": [
+    0.3,
+    0.3,
+    0.3
+  ],
+  "evidence_table_sha256": "e92f575ebfc6b9662ec5d7ef87e13ddc1fa492349cbb151089b69b8fb79fad6e",
+  "episodes_sha256": "c3e636495229d3ec16f3ff94a0de4e6d73b19292d8eaf90248ffbe4e1d2b89c2",
+  "end_utc": "2026-12-10T06:03:49+00:00"
+}

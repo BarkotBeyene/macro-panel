@@ -1,0 +1,8 @@
+system,forecasts,credits_per_forecast,evidence_items_per_forecast,llm_calls_per_forecast,tokens_per_forecast,tokens_total,runtime_s_per_forecast
+no_change,2,0.0,1.0,0.0,0.0,0,0.0
+ar1,2,0.0,1.0,0.0,0.0,0,0.0
+chronos2,2,0.0,1.0,0.0,0.0,0,0.62
+timesfm3,2,0.0,1.0,0.0,0.0,0,0.17
+single_agent,2,4.0,5.0,3.5,2612.5,5225,14.8
+majority_vote,2,12.0,5.5,10.5,7893.0,15786,46.33
+panel,2,4.0,5.0,10.0,9011.0,18022,41.63
